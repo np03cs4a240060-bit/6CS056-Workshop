@@ -1,165 +1,218 @@
-<x-layouts.app title="Students">
-    <h1>Students</h1>
-    <a href="{{ route('students.create') }}" class="btn">Create Student</a>
+<x-layouts.app>
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
+        <div>
+            <h1 class="text-2xl font-semibold text-gray-900">Students</h1>
+            <p class="mt-1 text-sm text-gray-500">Search, view, and manage student records.</p>
+        </div>
 
-    <div class="form-group">
-        <label for="student-search">Search Students</label>
-        <input
-            type="search"
-            id="student-search"
-            placeholder="Search students..."
+        <a
+            href="{{ route('students.create') }}"
+            class="inline-flex items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white cursor-pointer hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 whitespace-nowrap"
         >
+            Add Student
+        </a>
     </div>
 
-    <table>
-        <thead>
-            <tr>
-                <th>ID</th>
-                <th>Name</th>
-                <th>Email</th>
-                <th>Phone</th>
-                <th>Actions</th>
-            </tr>
-        </thead>
-        <tbody id="student-table-body">
-            {{-- Students will be loaded using Fetch API --}}
-        </tbody>
-    </table>
+    <div class="bg-white border border-gray-200 rounded-lg shadow-sm overflow-hidden">
+        <div class="p-4 border-b border-gray-200">
+            <input
+                type="search"
+                id="student-search"
+                placeholder="Search students by name, email, or phone..."
+                class="block w-full sm:max-w-sm rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+        </div>
 
-    <div id="student-pagination">
-        <button
-            type="button"
-            id="student-previous"
-            disabled
-        >
-            Previous
-        </button>
-        <span id="student-page">
-            Page 1
-        </span>
-        <button
-            type="button"
-            id="student-next"
-        >
-            Next
-        </button>
+        <div class="overflow-x-auto">
+            <table class="w-full min-w-[640px] text-left text-sm">
+                <thead class="bg-gray-100 text-gray-700 font-semibold border-b border-gray-200">
+                    <tr>
+                        <th class="px-4 py-3 whitespace-nowrap">Name</th>
+                        <th class="px-4 py-3 whitespace-nowrap">Email</th>
+                        <th class="px-4 py-3 whitespace-nowrap">Phone</th>
+                        <th class="px-4 py-3 text-right whitespace-nowrap">Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="student-table-body" class="divide-y divide-gray-200">
+                    <tr>
+                        <td colspan="4" class="px-4 py-6 text-center text-gray-500">
+                            Loading students...
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div id="student-pagination" class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-gray-200 text-sm">
+            <span id="student-page" class="font-medium text-gray-600">Page 1 of 1</span>
+            <div class="flex items-center gap-2">
+                <button
+                    type="button"
+                    id="prev-page"
+                    class="inline-flex items-center justify-center rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 cursor-pointer hover:bg-gray-50 disabled:opacity-45 disabled:cursor-not-allowed"
+                >
+                    Previous
+                </button>
+                <button
+                    type="button"
+                    id="next-page"
+                    class="inline-flex items-center justify-center rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 cursor-pointer hover:bg-gray-50 disabled:opacity-45 disabled:cursor-not-allowed"
+                >
+                    Next
+                </button>
+            </div>
+        </div>
     </div>
 
     <script>
-        let currentStudentPage = 1;
-        let lastStudentPage = 1;
-        let studentController = null;
-        let studentSearchTimeout = null;
+        (() => {
+            const searchInput = document.getElementById('student-search');
+            const tableBody = document.getElementById('student-table-body');
+            const pageLabel = document.getElementById('student-page');
+            const prevBtn = document.getElementById('prev-page');
+            const nextBtn = document.getElementById('next-page');
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 
-        const studentTableBody = document.querySelector("#student-table-body");
-        const studentSearchInput = document.querySelector("#student-search");
-        const previousButton = document.querySelector("#student-previous");
-        const nextButton = document.querySelector("#student-next");
-        const pageLabel = document.querySelector("#student-page");
+            const dataUrl = @json(\Illuminate\Support\Facades\Route::has('students.data') ? route('students.data') : url('/students/data'));
 
-        async function loadStudents(page = 1) {
-            if (studentController) {
-                studentController.abort();
+            let currentPage = 1;
+            let lastPage = 1;
+            let searchTimer = null;
+
+            function escapeHtml(value) {
+                return String(value ?? '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#039;');
             }
-            studentController = new AbortController();
 
-            const search = studentSearchInput.value.trim();
-            const params = new URLSearchParams();
-            if (search) {
-                params.append("search", search);
-            }
-            params.append("page", page);
-
-            const url = `/students/data?${params.toString()}`;
-
-            try {
-                const response = await fetch(url, {
-                    signal: studentController.signal,
-                    headers: {
-                        "Accept": "application/json"
-                    }
-                });
-
-                if (!response.ok) {
-                    throw new Error(`Request failed with status ${response.status}`);
-                }
-
-                const data = await response.json();
-
-                studentTableBody.innerHTML = renderStudents(data);
-                currentStudentPage = data.current_page;
-                lastStudentPage = data.last_page;
-                updateStudentPagination(currentStudentPage, lastStudentPage);
-            } catch (error) {
-                if (error.name === "AbortError") {
+            function renderRows(students) {
+                if (!Array.isArray(students) || students.length === 0) {
+                    tableBody.innerHTML = `
+                        <tr>
+                            <td colspan="4" class="px-4 py-6 text-center text-gray-500">
+                                No students found.
+                            </td>
+                        </tr>
+                    `;
                     return;
                 }
-                console.error("Failed to load students:", error);
-                studentTableBody.innerHTML = `
-                    <tr>
-                        <td colspan="5">Failed to load students. Please try again.</td>
-                    </tr>
-                `;
+
+                tableBody.innerHTML = students.map((student) => {
+                    const id = encodeURIComponent(student.id);
+                    const name = escapeHtml(student.name);
+                    const email = escapeHtml(student.email);
+                    const phone = escapeHtml(student.phone);
+
+                    return `
+                        <tr class="hover:bg-gray-50">
+                            <td class="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">${name}</td>
+                            <td class="px-4 py-3 text-gray-700 whitespace-nowrap">${email}</td>
+                            <td class="px-4 py-3 text-gray-700 whitespace-nowrap">${phone}</td>
+                            <td class="px-4 py-3 text-right whitespace-nowrap">
+                                <div class="inline-flex flex-wrap items-center justify-end gap-2">
+                                    <a
+                                        href="/students/${id}"
+                                        class="inline-flex items-center justify-center rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                                    >
+                                        View
+                                    </a>
+                                    <a
+                                        href="/students/${id}/edit"
+                                        class="inline-flex items-center justify-center rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                                    >
+                                        Edit
+                                    </a>
+                                    <form method="POST" action="/students/${id}" class="inline" onsubmit="return confirm('Delete this student?');">
+                                        <input type="hidden" name="_token" value="${escapeHtml(csrfToken)}">
+                                        <input type="hidden" name="_method" value="DELETE">
+                                        <button
+                                            type="submit"
+                                            class="inline-flex items-center justify-center rounded-md bg-red-600 px-3 py-1.5 text-xs font-medium text-white cursor-pointer hover:bg-red-700"
+                                        >
+                                            Delete
+                                        </button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
             }
-        }
 
-        function renderStudents(data) {
-            let studentTableRows = '';
+            async function loadStudents(page = 1) {
+                currentPage = Math.max(1, page);
+                const params = new URLSearchParams({
+                    page: String(currentPage),
+                    search: searchInput ? searchInput.value.trim() : '',
+                });
 
-            if (data.students.length === 0) {
-                studentTableRows = `
-                    <tr>
-                        <td colspan="5">No students found.</td>
-                    </tr>
-                `;
-                return studentTableRows;
+                try {
+                    const response = await fetch(`${dataUrl}?${params.toString()}`, {
+                        headers: {
+                            'Accept': 'application/json',
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(`Request failed with status ${response.status}`);
+                    }
+
+                    const payload = await response.json();
+                    const students = payload.students ?? payload.data ?? [];
+                    currentPage = Number(payload.current_page ?? 1);
+                    lastPage = Number(payload.last_page ?? 1);
+
+                    renderRows(students);
+
+                    if (pageLabel) {
+                        pageLabel.textContent = `Page ${currentPage} of ${lastPage}`;
+                    }
+                    if (prevBtn) {
+                        prevBtn.disabled = currentPage <= 1;
+                    }
+                    if (nextBtn) {
+                        nextBtn.disabled = currentPage >= lastPage;
+                    }
+                } catch (error) {
+                    console.error('Failed to load students:', error);
+                    tableBody.innerHTML = `
+                        <tr>
+                            <td colspan="4" class="px-4 py-6 text-center text-red-600">
+                                Unable to load students. Please try again.
+                            </td>
+                        </tr>
+                    `;
+                }
             }
 
-            data.students.forEach(student => {
-                studentTableRows += `
-                    <tr>
-                        <td>${student.id}</td>
-                        <td>${student.name}</td>
-                        <td>${student.email}</td>
-                        <td>${student.phone}</td>
-                        <td>
-                            <a href="/students/${student.id}">View</a>
-                            <a href="/students/${student.id}/edit">Edit</a>
-                        </td>
-                    </tr>
-                `;
-            });
+            if (searchInput) {
+                searchInput.addEventListener('input', () => {
+                    clearTimeout(searchTimer);
+                    searchTimer = setTimeout(() => loadStudents(1), 250);
+                });
+            }
 
-            return studentTableRows;
-        }
+            if (prevBtn) {
+                prevBtn.addEventListener('click', () => {
+                    if (currentPage > 1) {
+                        loadStudents(currentPage - 1);
+                    }
+                });
+            }
 
-        function updateStudentPagination(currentPage, lastPage) {
-            previousButton.disabled = currentPage === 1;
-            nextButton.disabled = currentPage === lastPage;
-            pageLabel.textContent = `Page ${currentPage}`;
-        }
+            if (nextBtn) {
+                nextBtn.addEventListener('click', () => {
+                    if (currentPage < lastPage) {
+                        loadStudents(currentPage + 1);
+                    }
+                });
+            }
 
-        document.addEventListener("DOMContentLoaded", function () {
             loadStudents(1);
-        });
-
-        nextButton.addEventListener("click", function () {
-            if (currentStudentPage < lastStudentPage) {
-                loadStudents(currentStudentPage + 1);
-            }
-        });
-
-        previousButton.addEventListener("click", function () {
-            if (currentStudentPage > 1) {
-                loadStudents(currentStudentPage - 1);
-            }
-        });
-
-        studentSearchInput.addEventListener("input", function () {
-            clearTimeout(studentSearchTimeout);
-            studentSearchTimeout = setTimeout(() => {
-                loadStudents(1);
-            }, 300);
-        });
+        })();
     </script>
 </x-layouts.app>
